@@ -1,0 +1,279 @@
+/*===============================================================
+Author: Aravind Jayarapu
+Description: Credit Card Transaction Database Schema
+===============================================================*/
+
+---------------------------------------------------------------
+-- 1. CREDIT ACCOUNT DIRECTORY (Master Account Table)
+---------------------------------------------------------------
+CREATE TABLE dbo.credit_account_directory
+(
+    account_id UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(),
+    account_number VARCHAR(20) NOT NULL,
+    card_last4 CHAR(4),
+    tsys_product_code VARCHAR(20),
+
+    inserted_by VARCHAR(50),
+    inserted_datetime DATETIME2 DEFAULT CURRENT_TIMESTAMP,
+    updated_by VARCHAR(50),
+    updated_datetime DATETIME2,
+    status VARCHAR(20),
+    comments VARCHAR(255)
+);
+
+---------------------------------------------------------------
+-- 2. CARD FINANCIAL CAPTURE TRANSACTION (CR)
+---------------------------------------------------------------
+CREATE TABLE dbo.cr_card_financial_capture_transaction
+(
+    card_financial_capture_instance_id UNIQUEIDENTIFIER 
+        PRIMARY KEY DEFAULT NEWID(),
+
+    card_transaction_reference VARCHAR(50) UNIQUE NOT NULL,
+
+    account_id UNIQUEIDENTIFIER,
+
+    card_payment_arrangement_id VARCHAR(50),
+    merchant_reference_id VARCHAR(50),
+
+    transaction_status VARCHAR(20),   -- Authorized, Captured, Settled
+    tsys_internal_sequence_number VARCHAR(20),
+
+    tran_seq INT,
+
+    last_updated_timestamp DATETIME2 DEFAULT CURRENT_TIMESTAMP,
+
+    inserted_by VARCHAR(50),
+    inserted_datetime DATETIME2 DEFAULT CURRENT_TIMESTAMP,
+    updated_by VARCHAR(50),
+    updated_datetime DATETIME2,
+    status VARCHAR(20),
+    comments VARCHAR(255),
+
+    CONSTRAINT FK_capture_account
+        FOREIGN KEY (account_id)
+        REFERENCES dbo.credit_account_directory(account_id)
+);
+
+---------------------------------------------------------------
+-- 3. TRANSACTION AUTHORIZATION (AT21)
+---------------------------------------------------------------
+CREATE TABLE dbo.bq_transaction_authorization
+(
+    bq_id UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(),
+
+    card_financial_capture_instance_id UNIQUEIDENTIFIER,
+
+    auth_approval_code VARCHAR(6),
+    pos_entry_mode_code CHAR(3),
+    terminal_type_code CHAR(2),
+
+    card_verification_result CHAR(1),
+    address_verification_result CHAR(1),
+
+    auth_date_time DATETIME2,
+
+    cavv_result_code CHAR(1),
+
+    auth_request_datetime DATETIME2,
+    auth_response_datetime DATETIME2,
+
+    auth_status VARCHAR(20),
+
+    pos_condition_code VARCHAR(2),
+    terminal_id VARCHAR(16),
+    retrieval_ref_number VARCHAR(12),
+
+    entity_metadata_json NVARCHAR(MAX),
+
+    inserted_by VARCHAR(50),
+    inserted_datetime DATETIME2 DEFAULT CURRENT_TIMESTAMP,
+    updated_by VARCHAR(50),
+    updated_datetime DATETIME2,
+    status VARCHAR(20),
+    comments VARCHAR(255),
+
+    CONSTRAINT FK_auth_capture
+        FOREIGN KEY (card_financial_capture_instance_id)
+        REFERENCES dbo.cr_card_financial_capture_transaction(card_financial_capture_instance_id)
+);
+
+---------------------------------------------------------------
+-- 4. TRANSACTION CAPTURE (AT31)
+---------------------------------------------------------------
+CREATE TABLE dbo.bq_transaction_capture
+(
+    bq_id UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(),
+
+    card_financial_capture_instance_id UNIQUEIDENTIFIER,
+
+    transaction_amount DECIMAL(18,2),
+    transaction_currency_code CHAR(3),
+
+    acquirer_reference_number VARCHAR(23),
+
+    interchange_compliance_tag VARCHAR(10),
+
+    settlement_date DATE,
+    batch_number VARCHAR(10),
+
+    interchange_compliance_code VARCHAR(2),
+    reimbursement_attr_code CHAR(1),
+
+    merchant_id VARCHAR(15),
+    merchant_category_code CHAR(4),
+
+    terminal_batch_id VARCHAR(20),
+
+    capture_datetime DATETIME2,
+
+    clearing_status VARCHAR(20),
+
+    entity_metadata_json NVARCHAR(MAX),
+
+    inserted_by VARCHAR(50),
+    inserted_datetime DATETIME2 DEFAULT CURRENT_TIMESTAMP,
+    updated_by VARCHAR(50),
+    updated_datetime DATETIME2,
+    status VARCHAR(20),
+    comments VARCHAR(255),
+
+    CONSTRAINT FK_capture_parent
+        FOREIGN KEY (card_financial_capture_instance_id)
+        REFERENCES dbo.cr_card_financial_capture_transaction(card_financial_capture_instance_id)
+);
+
+---------------------------------------------------------------
+-- 5. TRANSACTION CONSOLIDATION (AT41)
+---------------------------------------------------------------
+CREATE TABLE dbo.bq_transaction_consolidation
+(
+    bq_id UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(),
+
+    card_financial_capture_instance_id UNIQUEIDENTIFIER,
+
+    purchase_order_number VARCHAR(25),
+    tax_amount DECIMAL(15,2),
+    freight_amount DECIMAL(15,2),
+
+    destination_zip_code VARCHAR(10),
+    corporate_customer_id VARCHAR(20),
+
+    discount_amount DECIMAL(15,2),
+    duty_amount DECIMAL(15,2),
+
+    destination_country_code CHAR(3),
+
+    travel_agency_code VARCHAR(10),
+    ticket_number VARCHAR(15),
+
+    entity_metadata_json NVARCHAR(MAX),
+
+    inserted_by VARCHAR(50),
+    inserted_datetime DATETIME2 DEFAULT CURRENT_TIMESTAMP,
+    updated_by VARCHAR(50),
+    updated_datetime DATETIME2,
+    status VARCHAR(20),
+    comments VARCHAR(255),
+
+    CONSTRAINT FK_consolidation_capture
+        FOREIGN KEY (card_financial_capture_instance_id)
+        REFERENCES dbo.cr_card_financial_capture_transaction(card_financial_capture_instance_id)
+);
+
+---------------------------------------------------------------
+-- 6. CUSTOMER BILLING MASTER
+---------------------------------------------------------------
+CREATE TABLE dbo.customer_billing_cr
+(
+    billing_instance_reference UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(),
+
+    account_id UNIQUEIDENTIFIER,
+
+    statement_period_start_date DATE,
+    statement_period_end_date DATE,
+    statement_date DATE,
+    payment_due_date DATE,
+
+    previous_balance_amount DECIMAL(18,2),
+    total_new_purchases_amount DECIMAL(18,2),
+    total_payments_credits_amount DECIMAL(18,2),
+    total_interest_fees_amount DECIMAL(18,2),
+
+    statement_balance_amount DECIMAL(18,2),
+    minimum_payment_due_amount DECIMAL(18,2),
+
+    billing_status VARCHAR(20),
+
+    inserted_by VARCHAR(50),
+    inserted_datetime DATETIME2 DEFAULT CURRENT_TIMESTAMP,
+    updated_by VARCHAR(50),
+    updated_datetime DATETIME2,
+    status VARCHAR(20),
+    comments VARCHAR(255),
+
+    CONSTRAINT FK_billing_account
+        FOREIGN KEY (account_id)
+        REFERENCES dbo.credit_account_directory(account_id)
+);
+
+---------------------------------------------------------------
+-- 7. BILLING LINE ITEMS
+---------------------------------------------------------------
+CREATE TABLE dbo.customer_billing_bq_line_item
+(
+    bq_instance_reference UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(),
+
+    billing_instance_reference UNIQUEIDENTIFIER,
+
+    transaction_reference UNIQUEIDENTIFIER,
+
+    post_date DATE,
+    description VARCHAR(255),
+    amount DECIMAL(18,2),
+
+    CONSTRAINT FK_lineitem_billing
+        FOREIGN KEY (billing_instance_reference)
+        REFERENCES dbo.customer_billing_cr(billing_instance_reference)
+);
+
+---------------------------------------------------------------
+-- 8. POSITION KEEPING (LEDGER POSTINGS)
+---------------------------------------------------------------
+CREATE TABLE dbo.position_keeping_bq_posting
+(
+    bq_instance_reference UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(),
+
+    account_id UNIQUEIDENTIFIER,
+
+    transaction_reference UNIQUEIDENTIFIER,
+
+    posting_type VARCHAR(10),   -- Debit / Credit
+
+    amount DECIMAL(18,2),
+
+    value_date DATETIME2,
+
+    CONSTRAINT FK_posting_account
+        FOREIGN KEY (account_id)
+        REFERENCES dbo.credit_account_directory(account_id)
+);
+
+---------------------------------------------------------------
+-- 9. PAYMENT ORDER
+---------------------------------------------------------------
+CREATE TABLE dbo.payment_order_cr
+(
+    payment_order_instance_reference UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(),
+
+    source_account_reference UNIQUEIDENTIFIER,
+
+    amount DECIMAL(18,2),
+    currency VARCHAR(3),
+
+    order_status VARCHAR(20),
+
+    CONSTRAINT FK_payment_account
+        FOREIGN KEY (source_account_reference)
+        REFERENCES dbo.credit_account_directory(account_id)
+);
